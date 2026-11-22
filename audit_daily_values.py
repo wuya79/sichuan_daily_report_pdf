@@ -201,23 +201,39 @@ def main():
         # 注意：不能用报告显示的"修正系数0.80"（两位小数四舍五入，误差可达50MW），
         # 必须用价格库昨日实际水电均值 独立重算。
         _corr = 1.0
+        _ratio_raw = None   # 未判死区的原始比值(审计自算), 用于边界±0.01降级
         if ph and D in (snap or {}):
             _r0 = next((r for r in ph.get('records', []) if r.get('date') == Dm1), None)
             if _r0:
                 _xs = [x for x in (_r0.get('actual_hydro_96') or []) if isinstance(x, (int, float))]
                 if _xs and snap[D]['hydro'] > 0:
-                    _corr = (sum(_xs) / len(_xs)) / snap[D]['hydro']
+                    _ratio_raw = (sum(_xs) / len(_xs)) / snap[D]['hydro']
+                    _corr = _ratio_raw
         m_corr = re.search(r'修正系数([\d.]+)', sell)
         if m_corr and abs(_corr - 1.0) < 1e-9:
             _corr = float(m_corr.group(1))   # 价格库缺昨日实际时，退回显示值（精度差，仅兜底）
+        # 2026-11-22 修复误报：日报 _hydro_bias_correction() 有 0.85/1.15 死区，
+        # 比值在死区内 corr=1.0（按原始预测展示）。原版无条件用比值重算 →
+        # 死区日必然误报 B1b/B2/B4（11-18 0.8835 / 11-19 0.8535 / 11-22 0.8972）。
+        if 0.85 <= _corr <= 1.15:
+            _corr = 1.0
+        # 比值贴近阈值±0.01：日报用API实际值、审计用价格库均值，微差即可跨界 →
+        # 判定失败降级为⚠️，避免边界日（历史5/147天）再出假❌
+        _border = bool(_ratio_raw and (0.84 <= _ratio_raw <= 0.86 or 1.14 <= _ratio_raw <= 1.16))
+
+        def _fail(tag, disp, calc, note=''):
+            if _border:
+                w(tag, f'{disp} | 期望{calc}', '比值贴近0.85/1.15阈值±0.01, 不判❌')
+            else:
+                f(tag, disp, calc, note)
         if parts and snap and D in snap:
             expect = [round(snap[D]['hydro'] * _corr), round(snap[D]['re']), round(snap[D]['nim'])]
             if parts == expect:
                 s('B1b 分项=源取整', f'{parts}', f'{expect}'
                   + (f' (水电×修正{_corr:.2f})' if _corr != 1.0 else ''))
             else:
-                f('B1b 分项=源取整', f'{parts}', f'{expect}'
-                  + (f' (水电×修正{_corr:.2f})' if _corr != 1.0 else ''))
+                _fail('B1b 分项=源取整', f'{parts}', f'{expect}'
+                      + (f' (水电×修正{_corr:.2f})' if _corr != 1.0 else ''))
         elif parts:
             w('B1b 分项源比对', 'fc快照缺当日')
         # B2 净缺口=浮点差（同口径：水电含修正系数）
@@ -226,7 +242,7 @@ def main():
             if round(gapf) == gap_disp:
                 s('B2 净缺口=浮点差', f'{gap_disp:,}', f'{gapf:,.2f}→{round(gapf):,}')
             else:
-                f('B2 净缺口=浮点差', f'{gap_disp:,}', f'{gapf:,.2f}→{round(gapf):,}')
+                _fail('B2 净缺口=浮点差', f'{gap_disp:,}', f'{gapf:,.2f}→{round(gapf):,}')
         elif gap_disp is not None:
             w('B2 净缺口', 'fc快照缺当日')
         # B2b 负荷=源 + 三数±1MW自洽
@@ -262,7 +278,7 @@ def main():
             if ok_mw and ok_pct and ok_abs:
                 s('B4 水电%', f'{mw_h.group(1)}MW/{mw_h.group(2)}%, 摘要{s_abs.group(1)}%', f'{hp:.2f}%→摘要{round(hp)}%')
             else:
-                f('B4 水电%', f'mw={ok_mw} pct={ok_pct} 摘要={ok_abs}', f'重算{hp:.2f}%')
+                _fail('B4 水电%', f'mw={ok_mw} pct={ok_pct} 摘要={ok_abs}', f'重算{hp:.2f}%')
         else:
             w('B4 水电%', '水情行未解析到')
         # B5 周预测行
