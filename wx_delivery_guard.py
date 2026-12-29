@@ -48,6 +48,7 @@ CRON_WHITELIST = {
     "a8bddbae38d2": "新闻午报",
     "ccbaaeeecbd2": "交易天气简报",
     "c46799127d59": "煤价速读",
+    "5f136c583ef5": "四川电力交易周报",
 }
 # 已自行直发个人企微的 job（看门狗），guard 不再重复补
 CRON_SKIP = {"000a49662763"}
