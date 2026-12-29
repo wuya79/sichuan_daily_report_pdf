@@ -1093,6 +1093,25 @@ def main():
     else:
         w('I 水情新鲜度', '水情缓存不可用')
 
+    # ════════ J type31可用性（2026-12-29 v1.5：防断档静默） ════════
+    sec('J type31可用性')
+    if isinstance(trends, dict):
+        try:
+            _rw = trends.get('retain_wgdl') or {}
+            _jwin = [(win_start + timedelta(days=i)).isoformat() for i in range(7)]  # D-7 ~ D-1
+            _jhave = [d for d in _jwin if _rw.get(d) not in (None, '')]
+            _jlast = max((d for d, v in _rw.items() if v not in (None, '')), default='无')
+            _jdisp = f'{len(_jhave)}/7天 | 最近可用 {_jlast}'
+            if len(_jhave) >= 5:
+                s('J type31可用天数', _jdisp, '阈值≥5/7（D-7~D-1）')
+            else:
+                f('J type31可用天数', _jdisp,
+                  'type31断档<5/7（D-7~D-1）→ 周报②只剩部分天均值；需上游追数')
+        except Exception as e:
+            w('J type31可用天数', f'重算异常: {type(e).__name__} {e}')
+    else:
+        w('J type31可用天数', '趋势库不可用')
+
     # 历史日期模式: ❌统一降级为⚠️(源数据为当前态, 非点位快照)
     if not is_today:
         for i, item in enumerate(RES):
