@@ -29,6 +29,7 @@ sys.dont_write_bytecode = True  # 保持"零写IO"审计承诺
 
 import argparse
 import json
+import os
 import re
 import subprocess
 from datetime import date as _date, datetime, timedelta
@@ -1062,6 +1063,93 @@ def main():
             w(tag, f'疑似抽取缺漏: {miss[0]}', f'命中 {len(anchors)-1}/{len(anchors)}')
         else:
             f(tag, f'缺{len(miss)}项: {miss[:5]}', f'命中 {len(anchors)-len(miss)}/{len(anchors)}')
+
+    # ════════ H5-H7 周报PDF体检（2026-12-29 C3，只读；失败只⚠️不❌） ════════
+    _wp = RP / 'weekly_latest.pdf'
+    _wtp = RP / 'weekly_latest.txt'
+    _wtxt = _wtp.read_text(encoding='utf-8') if _wtp.exists() else None
+    _wbody = None
+    if not _wp.exists():
+        w('H5 周报PDF', '文件不存在', str(_wp))
+    else:
+        _wst = _wp.stat()
+        _wmt = datetime.fromtimestamp(_wst.st_mtime)
+        _wage = (dt - _wmt.date()).days
+        if _wage > 8 or _wage < 0:
+            w('H5 周报PDF', f'不新鲜(mtime {_wmt:%m-%d %H:%M}, age {_wage}d)', '周报每周六更新，阈值≤8天')
+        elif _wst.st_size < 100_000:
+            w('H5 周报PDF', f'体积异常({_wst.st_size}B)', '应>100KB')
+        else:
+            _wwant = []
+            if _wtxt:
+                for _pat in (r'周均价\s*([\d.]+)\s*元/MWh',
+                             r'水电占比均值\s*([\d.]+)%',
+                             r'火电日均开机\s*([\d,]+)MW'):
+                    _mm = re.search(_pat, _wtxt)
+                    if _mm:
+                        _wwant.append(_mm.group(1).replace(',', ''))
+            _wbody = _h_pdftext(_wp)
+            if _wbody is None:
+                w('H5 周报PDF', 'pdftotext失败/不可用', '')
+            elif not _wwant:
+                w('H5 周报PDF', 'weekly_latest.txt缺失或锚点未解析', '')
+            else:
+                _wn = _h_norm(_wbody)
+                _wmiss = [a for a in _wwant if _h_norm(a) not in _wn]
+                if _wmiss:
+                    w('H5 周报PDF', f'锚点缺{len(_wmiss)}/{len(_wwant)}: {_wmiss[:3]}', '')
+                else:
+                    s('H5 周报PDF', f'存在({_wmt:%m-%d %H:%M}, {_wst.st_size}B) 锚点{len(_wwant)}/{len(_wwant)}', f'age {_wage}d')
+
+    if _wp.exists() and _wbody is not None:
+        try:
+            _pi = subprocess.run(['pdfinfo', str(_wp)], capture_output=True, text=True, timeout=60)
+            _mpg = re.search(r'^Pages:\s+(\d+)', _pi.stdout, re.M)
+            if not _mpg:
+                w('H6 周报PDF页数表数', 'pdfinfo无页数', '')
+            else:
+                _npg = int(_mpg.group(1))
+                _tabs = sorted(set(re.findall(r'(?m)^\s*表\s*(\d+[a-z]?)\b', _wbody)))
+                _disp6 = f'{_npg}页 | {len(_tabs)}表'
+                if _npg < 12 or len(_tabs) < 16:
+                    w('H6 周报PDF页数表数', _disp6, '低于基线 12页/16表')
+                else:
+                    s('H6 周报PDF页数表数', _disp6, '基线 W52=14页/16表')
+        except Exception as _e6:
+            w('H6 周报PDF页数表数', f'异常 {type(_e6).__name__}', '')
+    else:
+        w('H6 周报PDF页数表数', 'PDF不可读，跳过', '')
+
+    try:
+        def _h_envv(_name, _default):
+            _v = os.environ.get(_name)
+            if _v:
+                return _v
+            try:
+                for _ln in open(os.path.expanduser('~/.hermes/.env'), encoding='utf-8'):
+                    if _ln.startswith(_name + '='):
+                        return _ln.split('=', 1)[1].strip().strip('"').strip("'")
+            except Exception:
+                pass
+            return _default
+        _wfs = sorted(RP.glob('weekly_W*.pdf'), key=lambda p: p.stat().st_mtime)
+        _wobj = _wfs[-1].name if _wfs else (_wp.name if _wp.exists() else '')
+        if not _wobj:
+            w('H7 周报OSS HEAD', '无周报PDF文件', '')
+        else:
+            _bk = _h_envv('OSS_BUCKET', 'sc-power-trade')
+            _ep = _h_envv('OSS_ENDPOINT', 'oss-cn-chengdu.aliyuncs.com')
+            _url = f'https://{_bk}.{_ep}/weekly-report/{_wobj}'
+            _cr = subprocess.run(['curl', '-sI', '--max-time', '20', _url],
+                                 capture_output=True, text=True, timeout=30)
+            _fl = _cr.stdout.strip().splitlines()[0] if _cr.stdout.strip() else ''
+            _mst = re.search(r'HTTP/\S+\s+(\d{3})', _fl)
+            if _mst and _mst.group(1) == '200':
+                s('H7 周报OSS HEAD', f'200 {_wobj}', _url)
+            else:
+                w('H7 周报OSS HEAD', f'{"HTTP "+_mst.group(1) if _mst else "无HTTP响应"} {_wobj}', _fl[:80])
+    except Exception as _e7:
+        w('H7 周报OSS HEAD', f'异常 {type(_e7).__name__}', '')
 
     # ════════ I 水情链新鲜度（2026-10-09 断供事故后新增，防再次静默） ════════
     sec('I 水情链新鲜度')
