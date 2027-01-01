@@ -46,11 +46,12 @@ LOG_FILE = os.path.expanduser("~/.hermes/logs/pdf_report_generator.log")
 DAILY_TXT = Path(NGINX_DIR) / "daily_latest.txt"  # 本地读，不依赖nginx
 
 KIMI_BASE_URL_OPEN = "https://api.moonshot.cn/v1"
-KIMI_MODEL_OPEN = "kimi-k2.7-code-highspeed"  # 2026-09-01: moonshot-v1-128k 已下线，换新模型（强制temp=1）
+KIMI_MODEL_OPEN = "kimi-k3.2-flash"  # 2027-01-01: k2.7 已下架(404) → k3.2-flash（强制temp=1）
 
 # Kimi Code Plan（备用，限流/超时时切换）
 KIMI_BASE_URL_CODE = "https://api.kimi.com/coding/v1"
-KIMI_MODEL_CODE = "kimi-for-coding-highspeed"  # 2026-09-01: moonshot-v1-128k 在 Code Plan 也已下线
+KIMI_MODEL_CODE = "k3.2-flash"  # 2027-01-01: kimi-for-coding-highspeed 403无权限 → k3.2-flash
+KIMI_REASONING_EFFORT = "high"  # 2027-01-01: k3.2-flash 默认 reasoning=max(216.6s) → high 91.6s
 
 # ─── Skill Assets ───────────────────────────────────────────────
 SKILL_DIR = Path.home() / ".hermes" / "skills" / "document-processing" / "scu-power-report"
@@ -86,6 +87,7 @@ def _do_openai_call(api_key: str, base_url: str, model: str,
     resp = client.chat.completions.create(
         model=model, messages=messages,
         temperature=temperature, max_tokens=max_tokens,
+        extra_body={"reasoning_effort": KIMI_REASONING_EFFORT},
     )
     return resp.choices[0].message.content
 
